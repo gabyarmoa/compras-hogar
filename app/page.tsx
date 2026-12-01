@@ -161,8 +161,8 @@ function PriceModal({ p, close, save }: { p: P; close: () => void; save: (n: num
   const [x, setX] = useState(p.precio ? String(p.precio) : "");
   return (
     <Modal close={close}>
-      <div className="font-bold">{p.nombre}</div>
-      <div className="mu mb-3 text-sm">Precio unitario en Gs. (actualiza el catálogo)</div>
+      <div className="font-bold">Editando precio unitario de {p.nombre}</div>
+      <div className="mu mb-3 text-sm">Precio por unidad en Gs. (actualiza el catálogo)</div>
       <input className="inp" autoFocus inputMode="numeric" placeholder="Gs." value={x} onChange={(e) => setX(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save(num(x))} />
       <div className="mt-4 flex gap-2">
         <button className="btn2 flex-1" onClick={close}>Cancelar</button>
@@ -325,7 +325,7 @@ function Catalogo({ d, go }: { d: D; go: () => void }) {
                         onChange={(e) => d.upd(p.id, { seleccionado: e.target.checked, cantidad: e.target.checked && !p.cantidad ? 1 : p.cantidad, en_carrito: false })} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start gap-1">
-                          <div className="flex-1 font-medium leading-snug">{p.nombre}{p.marca && <span className="mu"> · {p.marca}</span>}</div>
+                          <div className="flex-1 leading-snug"><span className="font-semibold text-slate-900 dark:text-slate-100">{p.nombre}</span>{p.marca && <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">· {p.marca}</span>}</div>
                           <button className="btn2 shrink-0 !px-2.5 !py-0.5" aria-label="Editar producto" onClick={() => setEd(p.id)}><MoreVertical size={18} /></button>
                         </div>
                         <button className={`mt-1 rounded-full border px-2.5 py-0.5 text-[13px] ${p.precio ? "border-slate-300 dark:border-slate-600" : "border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"}`} onClick={() => setPe(p.id)}>
@@ -354,6 +354,30 @@ function Catalogo({ d, go }: { d: D; go: () => void }) {
 }
 
 /* ───────── Pestaña 2: Modo Súper ───────── */
+function SwipeRow({ children, onTap, onRemove }: { children: ReactNode; onTap: () => void; onRemove: () => void }) {
+  const [x, setX] = useState(0), [drag, setDrag] = useState(false);
+  const st = useRef({ x0: 0, y0: 0, base: 0, h: false, moved: false });
+  return (
+    <div className="relative overflow-hidden border-t border-slate-200 dark:border-slate-700">
+      <button className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-red-600 font-semibold text-white" onClick={onRemove}>Quitar</button>
+      <div
+        className="relative bg-white dark:bg-slate-800"
+        style={{ transform: `translateX(${x}px)`, transition: drag ? "none" : "transform .2s", touchAction: "pan-y" }}
+        onTouchStart={(e) => { const t = e.touches[0]; st.current = { x0: t.clientX, y0: t.clientY, base: x, h: false, moved: false }; }}
+        onTouchMove={(e) => {
+          const t = e.touches[0], s = st.current, dx = t.clientX - s.x0, dy = t.clientY - s.y0;
+          if (!s.h && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { s.h = true; setDrag(true); }
+          if (s.h) { s.moved = true; setX(Math.max(-88, Math.min(0, s.base + dx))); }
+        }}
+        onTouchEnd={() => { setDrag(false); if (st.current.h) setX((v) => (v < -44 ? -88 : 0)); }}
+        onClick={() => { if (st.current.moved) { st.current.moved = false; return; } if (x < 0) setX(0); else onTap(); }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 let WK: any = null;
 let WANT = false;
 
@@ -361,6 +385,14 @@ function Super({ d }: { d: D }) {
   const [pe, setPe] = useState<string | null>(null), [fin, setFin] = useState(false), [done, setDone] = useState(true);
   const [sq, setSq] = useState(""), [qn, setQn] = useState(""), [qp, setQp] = useState(""), [qb, setQb] = useState("D");
   const [be, setBe] = useState(false), [bv, setBv] = useState(""), [bud, setBud] = useState(0), [wl, setWl] = useState(WANT);
+  const [undo, setUndo] = useState<{ id: string; prev: Partial<P> } | null>(null);
+  const ut = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quitar = (p: P) => {
+    d.upd(p.id, { seleccionado: false, en_carrito: false });
+    setUndo({ id: p.id, prev: { seleccionado: true, cantidad: p.cantidad, en_carrito: p.en_carrito } });
+    if (ut.current) clearTimeout(ut.current);
+    ut.current = setTimeout(() => setUndo(null), 5000);
+  };
   useEffect(() => { try { setBud(parseInt(localStorage.getItem("compras_presupuesto") || "0") || 0); } catch {} }, []);
   useEffect(() => {
     const f = async () => { if (document.visibilityState === "visible" && WANT) { try { WK = await (navigator as any).wakeLock.request("screen"); } catch {} } };
@@ -399,18 +431,26 @@ function Super({ d }: { d: D }) {
     try { WK = await (navigator as any).wakeLock.request("screen"); WANT = true; setWl(true); } catch { WANT = false; setWl(false); }
   };
   const Row = (p: P, isCart: boolean) => (
-    <div key={p.id} className="flex items-center gap-3 border-t border-slate-200 px-3 py-3 dark:border-slate-700" onClick={() => d.upd(p.id, { en_carrito: !isCart })}>
-      <input type="checkbox" className="pointer-events-none h-7 w-7 shrink-0 accent-emerald-600" checked={isCart} readOnly />
-      <div className={`min-w-0 flex-1 ${isCart ? "opacity-55" : ""}`}>
-        <div className="font-semibold leading-snug">{p.nombre}{p.marca ? " · " + p.marca : ""}</div>
-        <div className="mu text-sm">Cant: {p.cantidad} · {p.precio ? fmt(p.precio) + " c/u" : "sin precio"}</div>
-        {p.observacion && <span className="bdg">{p.observacion}</span>}
+    <SwipeRow key={p.id} onTap={() => d.upd(p.id, { en_carrito: !isCart })} onRemove={() => quitar(p)}>
+      <div className="flex items-center gap-3 px-3 py-3">
+        <input type="checkbox" className="pointer-events-none h-7 w-7 shrink-0 accent-emerald-600" checked={isCart} readOnly />
+        <div className={`min-w-0 flex-1 ${isCart ? "opacity-55" : ""}`}>
+          <div className="leading-snug">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">{p.nombre}</span>
+            {p.marca && <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">· {p.marca}</span>}
+          </div>
+          <div className="mu text-sm">{p.cantidad} unid. · {p.precio ? <>Subtotal: <b className="font-semibold">{fmt(p.cantidad * p.precio)}</b></> : "sin precio"}</div>
+          {p.observacion && <span className="bdg">{p.observacion}</span>}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <button aria-label="Quitar de la lista" className="mu -mt-1 h-6 w-6 text-lg leading-none" onClick={(e) => { e.stopPropagation(); quitar(p); }}>×</button>
+          <button className={`rounded-xl px-2.5 py-2 text-sm font-semibold ${p.precio ? "bg-slate-200 dark:bg-slate-700" : "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"}`}
+            onClick={(e) => { e.stopPropagation(); setPe(p.id); }}>
+            {p.precio ? fmt(p.precio) + " c/u ✎" : "Poner c/u ✎"}
+          </button>
+        </div>
       </div>
-      <button className={`shrink-0 rounded-xl px-2.5 py-2 text-sm font-semibold ${p.precio ? "bg-slate-200 dark:bg-slate-700" : "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"}`}
-        onClick={(e) => { e.stopPropagation(); setPe(p.id); }}>
-        {p.precio ? fmt(p.cantidad * p.precio) + " ✎" : "Poner Gs."}
-      </button>
-    </div>
+    </SwipeRow>
   );
   let last = "";
   return (
@@ -472,6 +512,12 @@ function Super({ d }: { d: D }) {
         </div>
       </div>
       {pe && d.ps[pe] && <PriceModal p={d.ps[pe]} close={() => setPe(null)} save={(n) => { d.upd(pe, pricePatch(d.ps[pe], n)); setPe(null); }} />}
+      {undo && (
+        <div className="fixed inset-x-3 z-40 mx-auto flex max-w-xl items-center justify-between rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg" style={{ bottom: "calc(76px + env(safe-area-inset-bottom))" }}>
+          <span>Producto quitado</span>
+          <button className="font-bold text-emerald-400" onClick={() => { d.upd(undo.id, undo.prev); setUndo(null); }}>Deshacer</button>
+        </div>
+      )}
       {be && (
         <Modal close={() => setBe(false)}>
           <div className="mb-3 font-bold">Presupuesto tope</div>
